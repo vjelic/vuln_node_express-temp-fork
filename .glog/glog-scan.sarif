@@ -12,110 +12,186 @@
           "informationUri": "https://www.glog.ai",
           "rules": [
             {
-              "id": "glog-60f61826-f3ea-449d-a92d-597a1fc9048d",
+              "id": "32ffea11-90b4-3f60-b24c-9393700f1732",
+              "name": "Static File Serving Without Security Headers",
+              "helpUri": "https://www.glog.ai/",
               "help": {
                 "text": "",
-                "markdown": "### Description\n\nThe \"XSS Vulnerability from User-Controlled HTML Data\" refers to a security flaw where an attacker can inject malicious scripts into web applications by exploiting user-controlled input fields. In JavaScript, this often occurs when user input is not properly sanitized and is directly inserted into HTML content or executed as code. This can lead to unauthorized actions, data theft, and other malicious activities.\n\nIn the provided code snippet, the vulnerability arises from the use of user input (`searchText`) in a SQL query without proper sanitization or parameterization. This can lead to SQL Injection, which is a separate but related issue. However, if the results of this query are rendered directly into an HTML page without proper escaping, it can also lead to XSS vulnerabilities.\n\n### General Mitigation Advice\n\n1. **Input Validation and Sanitization**: Always validate and sanitize user inputs. Use libraries or frameworks that automatically handle this for you.\n2. **Parameterized Queries**: Use parameterized queries to prevent SQL Injection, which can indirectly help prevent XSS by ensuring that only valid data is processed.\n3. **Output Encoding**: Ensure that any data rendered into HTML is properly encoded to prevent script execution.\n4. **Content Security Policy (CSP)**: Implement CSP headers to restrict the sources from which scripts can be loaded and executed.\n\n### Source Code Fix Recommendation\n\nTo mitigate the vulnerability in the provided code, use parameterized queries to prevent SQL Injection and ensure that any data rendered into HTML is properly escaped.\n\n```javascript\ndb.all(\"select id,name,description from item where name like ?\", ['%' + searchText + '%'], function (err, rows) {\n  if (err) {\n    console.log('error ' + err);\n    cb(err);\n  } else {\n    console.log('rows? ' + rows);\n    console.log('got ' + rows.length + ' rows');\n    const ret = {\n      searchText: searchText,\n      rows: rows\n    };\n    cb(null, ret);\n  }\n});\n```\n\n### Library Dependencies\n\nThe code example requires the following library to execute properly:\n\n- `sqlite3`: This library is used to interact with SQLite databases in Node.js applications.\n\n### OWASP Resources\n\n- [OWASP Cross-Site Scripting (XSS)](https://owasp.org/www-community/attacks/xss/)\n- [OWASP SQL Injection Prevention Cheat Sheet](https://owasp.org/www-project-cheat-sheets/cheatsheets/SQL_Injection_Prevention_Cheat_Sheet.html)\n\n### Common Weakness Enumeration (CWE)\n\n- [CWE-79: Improper Neutralization of Input During Web Page Generation ('Cross-site Scripting')](https://cwe.mitre.org/data/definitions/79.html)\n- [CWE-89: Improper Neutralization of Special Elements used in an SQL Command ('SQL Injection')](https://cwe.mitre.org/data/definitions/89.html)"
+                "markdown": "## Vulnerability Description\n\nThe application serves static files using `express.static`, but lacks essential security headers provided by middleware like Helmet. Without these headers, clients are vulnerable to clickjacking, MIME sniffing attacks, and cross-site scripting (XSS) risks due to missing Content Security Policy (CSP) and X-Frame-Options directives.\n\nAdditionally, the default configuration does not enforce strict cache controls or hide technology-specific headers (like `X-Powered-By`). This can aid attackers in fingerprinting the stack and may lead to improper caching of sensitive static resources if not explicitly configured.\n\nTo mitigate this, integrate Helmet to set secure HTTP headers globally and configure the static middleware with specific options to disable header exposure and set appropriate caching rules.\n\n## Recommended Code Fix\n\n~~~javascript\nconst express = require('express');\nconst path = require('path');\nconst helmet = require('helmet');\n\nconst app = express();\n\n// Add Helmet middleware to set security headers\napp.use(helmet());\n\n// Configure static serving with security and cache options\napp.use(express.static(path.join(__dirname, 'public'), {\n  index: false, // Disable automatic index.html serving if not desired\n  hidden: false, // Keep false to ensure hidden files are served only if explicitly requested, but typically true is safer for hidden files\n  setHeaders: (res, path) => {\n    // Set security headers specific to static content if needed\n    res.setHeader('X-Content-Type-Options', 'nosniff');\n    res.setHeader('X-Frame-Options', 'DENY');\n    \n    // Configure caching for static assets\n    // Long cache for hashed assets (e.g., bundle.js.12345.js)\n    if (/\\.\\d+\\.(js|css)$/.test(path)) {\n      res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');\n    } else {\n      // Short cache or no-cache for other static files\n      res.setHeader('Cache-Control', 'no-cache');\n    }\n  }\n}));\n\n// Explicitly disable X-Powered-By if not handled by Helmet or needed\napp.disable('x-powered-by');\n~~~\n\n## Dependencies Required by the Fix\n\n~~~javascript\nhelmet@7.1.0\nexpress@4.19.2\npath (standard library)\n~~~\n\n## Additional Mitigation Advice\n\nEnsure Helmet is placed before other middleware that might send headers. Review the default Helmet configuration and customize it (e.g., CSP) to match your application's specific needs. Always validate that cache headers do not inadvertently expose sensitive data via proxy or browser caches.\n\n## References\n\n- [CWE-693: Protection Mechanism Failure](https://cwe.mitre.org/data/definitions/693.html)\n- [OWASP HTTP Headers Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/HTTP_Headers_Cheat_Sheet.html)\n- [Helmet.js Official Documentation](https://github.com/helmetjs/helmet)\n- [Express serve-static Middleware Documentation](https://expressjs.com/en/resources/middleware/serve-static.html)\n\n## Standalone Example (not your code)\n\n_A self-contained program written to illustrate this weakness, not taken from your project. Depending on the finding it may reproduce the vulnerable pattern, show the fix, or both; apply the Recommended Code Fix above to your code._\n\n```javascript\n/**\n * Vulnerable Example: Express Static Serving without Security Headers\n * \n * This code demonstrates the vulnerability where `express.static` is used\n * without Helmet middleware, leading to missing security headers such as\n * X-Frame-Options, X-Content-Type-Options, and Content Security Policy (CSP).\n * It also exposes the X-Powered-By header and lacks strict cache controls.\n */\n\nconst express = require('express');\nconst path = require('path');\n\nconst app = express();\nconst PORT = 3000;\n\n// Vulnerable SINK: Serving static files without security middleware (e.g., Helmet)\n// Missing: X-Frame-Options, X-Content-Type-Options, CSP, etc.\n// Exposed: X-Powered-By (unless globally disabled, but Helmet handles best practices)\napp.use(express.static(path.join(__dirname, 'public')));\n\n// Basic route to trigger static serving\napp.get('/', (req, res) => {\n  res.send('Welcome. Check headers of /index.html for missing security directives.');\n});\n\napp.listen(PORT, () => {\n  console.log(`Vulnerable server running on http://localhost:${PORT}`);\n});\n```\n\n**package.json**\n\n```json\n{\n  \"name\": \"vulnerable-static-app\",\n  \"version\": \"1.0.0\",\n  \"dependencies\": {\n    \"express\": \"4.19.2\"\n  }\n}\n```"
               },
               "properties": {
+                "cwe": [
+                  {
+                    "id": "CWE-693",
+                    "url": "https://cwe.mitre.org/data/definitions/693.html"
+                  }
+                ],
+                "kind": "FAIL",
+                "security-severity": "3.0",
                 "tags": [
-                  "resources.rules.raw-html-concat"
+                  "security",
+                  "CWE-693"
                 ]
               }
             },
             {
-              "id": "glog-2923dfe8-bf9a-4808-831d-8f294e43d275",
+              "id": "42b9f346-211b-328a-ac66-2732c332b546",
+              "name": "Missing Security Headers",
+              "helpUri": "https://www.glog.ai/",
               "help": {
                 "text": "",
-                "markdown": "### Description\n\nThe \"Container Privilege Escalation Vulnerability\" in the context of JavaScript applications typically refers to a scenario where an attacker can exploit misconfigurations or vulnerabilities within a containerized environment to gain elevated privileges. This can occur if the application running inside the container has excessive permissions or if the container itself is not properly isolated from the host system. In JavaScript applications, this might involve using Node.js processes that are granted more privileges than necessary, potentially allowing an attacker to execute arbitrary commands or access sensitive data.\n\n### General Mitigation Advice\n\n1. **Principle of Least Privilege**: Ensure that containers run with the minimum privileges necessary. Avoid running containers as the root user unless absolutely necessary.\n2. **Use Non-Root User**: Configure your Dockerfile to use a non-root user to run the application.\n3. **Update Regularly**: Keep your base images and dependencies up to date to mitigate known vulnerabilities.\n4. **Network Policies**: Implement strict network policies to limit container communication to only what is necessary.\n5. **Security Contexts**: Use security contexts to define privilege and access control settings for your containers.\n6. **Container Scanning**: Regularly scan your container images for vulnerabilities using tools like Clair or Trivy.\n\n### Source Code Fix Recommendation\n\nTo mitigate the risk of privilege escalation, modify your Dockerfile to run the application as a non-root user. Here is an example of how you can adjust your Dockerfile:\n\n```dockerfile\n# Use an official Node.js runtime as a parent image\nFROM node:14\n\n# Create a non-root user and group\nRUN groupadd -r appuser && useradd -r -g appuser appuser\n\n# Set the working directory\nWORKDIR /usr/src/app\n\n# Copy application files\nCOPY . .\n\n# Install dependencies\nRUN npm install\n\n# Change ownership of the application files\nRUN chown -R appuser:appuser /usr/src/app\n\n# Switch to the non-root user\nUSER appuser\n\n# Command to run the application\nCMD [\"npm\", \"run\", \"start\"]\n```\n\n### Library Dependencies\n\nTo execute the code example properly, the following library dependencies are required:\n\n- Node.js (version 14 or compatible)\n- npm (Node Package Manager)\n\nEnsure that your `package.json` file includes all necessary dependencies for your application.\n\n### OWASP Resources\n\n- [OWASP Docker Security Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/Docker_Security_Cheat_Sheet.html)\n- [OWASP Node.js Security Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/Nodejs_Security_Cheat_Sheet.html)\n\n### Common Weakness Enumeration (CWE)\n\n- [CWE-269: Improper Privilege Management](https://cwe.mitre.org/data/definitions/269.html)\n- [CWE-250: Execution with Unnecessary Privileges](https://cwe.mitre.org/data/definitions/250.html)"
+                "markdown": "## Vulnerability Description\n\nThe application serves static assets directly without enforcing security-related HTTP response headers. This omission exposes the site to client-side attacks such as Clickjacking (due to missing X-Frame-Options) and XSS amplification (due to missing Content-Security-Policy). Without these headers, browsers lack the instructions needed to block malicious framing or restrict script execution sources.\n\nTo remediate this, you must introduce a middleware that explicitly sets these security headers before any static files are served. This ensures that every response, including static assets, carries the necessary protections. The most robust way to handle this in Express is by using the Helmet middleware, which applies sensible defaults for many common security headers simultaneously.\n\nThe fix involves installing the Helmet package and adding it to the middleware chain immediately before the static file handler. This guarantees that headers are applied to all responses. Additionally, you should configure Helmet to explicitly set the X-Frame-Options and Content-Security-Policy headers to match your application's specific requirements, such as allowing frames only from the same origin and restricting script sources to self.\n\n## Recommended Code Fix\n\n~~~javascript\nconst express = require('express');\nconst path = require('path');\nconst helmet = require('helmet');\n\nconst app = express();\n\n// Apply Helmet middleware before serving static files\n// This ensures security headers are present on all responses, including static assets\napp.use(helmet({\n  contentSecurityPolicy: {\n    directives: {\n      defaultSrc: [\"'self'\"],\n      scriptSrc: [\"'self'\"],\n      styleSrc: [\"'self'\", \"'unsafe-inline'\"],\n      imgSrc: [\"'self'\", \"data:\"],\n      fontSrc: [\"'self'\"],\n      objectSrc: [\"'none'\"],\n      frameAncestors: [\"'self'\"], // Equivalent to X-Frame-Options: SAMEORIGIN in modern browsers\n    },\n  },\n  frameguard: {\n    action: 'sameorigin',\n  },\n}));\n\n// Serve static files from the 'public' directory\n// Helmet headers are now applied to these responses because it was registered earlier in the middleware stack\napp.use(express.static(path.join(__dirname, 'public')));\n~~~\n\n## Dependencies Required by the Fix\n\n~~~javascript\nhelmet@^7.0.0\n~~~\n\n## Additional Mitigation Advice\n\nEnsure that security headers are applied globally via middleware before any route handlers or static file servers are registered. Use Helmet for standardized header management, but customize the Content Security Policy (CSP) directives to match the specific resource loading needs of your application to avoid breaking functionality while maintaining strict security.\n\n## References\n\n- [CWE-1021: Improper Restriction of Rendered UI Layers or Frames](https://cwe.mitre.org/data/definitions/1021.html)\n- [OWASP HTTP Headers Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/HTTP_Headers_Cheat_Sheet.html)\n- [Helmet documentation](https://helmetjs.github.io/)\n- [Express Security Best Practices](https://expressjs.com/en/advanced/best-practice-security.html)\n\n## Standalone Example (not your code)\n\n_A self-contained program written to illustrate this weakness, not taken from your project. Depending on the finding it may reproduce the vulnerable pattern, show the fix, or both; apply the Recommended Code Fix above to your code._\n\n```javascript\n// vulnerable_app.js\nconst express = require('express');\nconst path = require('path');\n\nconst app = express();\n\n// Vulnerability: Missing security headers (Helmet) before serving static files\n// This exposes the site to Clickjacking and XSS amplification\napp.use(express.static(path.join(__dirname, 'public')));\n\napp.listen(3000, () => {\n  console.log('Vulnerable server running on port 3000');\n});\n```\n\n```json\n{\n  \"name\": \"vulnerable-static-app\",\n  \"version\": \"1.0.0\",\n  \"description\": \"Reproducible example of missing security headers in Express static serving\",\n  \"main\": \"vulnerable_app.js\",\n  \"dependencies\": {\n    \"express\": \"^4.18.2\"\n  }\n}\n```"
               },
               "properties": {
+                "cwe": [
+                  {
+                    "id": "CWE-693",
+                    "url": "https://cwe.mitre.org/data/definitions/693.html"
+                  }
+                ],
+                "kind": "FAIL",
+                "security-severity": "3.0",
                 "tags": [
-                  "dockerfile.security.missing-user.missing-user"
+                  "security",
+                  "CWE-693"
                 ]
               }
             },
             {
-              "id": "glog-5fc85d1c-1302-4118-a76e-828be9a56cc1",
+              "id": "4e375b1f-e5b3-3171-bd12-c87172f0cc6c",
+              "name": "X-Powered-By Header Not Disabled",
+              "helpUri": "https://www.glog.ai/",
               "help": {
                 "text": "",
-                "markdown": "### Description\n\nThe \"Container Privilege Escalation Vulnerability\" in the context of JavaScript applications typically refers to a security flaw where an attacker can gain elevated privileges within a containerized environment. This can occur when a JavaScript application running inside a container is misconfigured, allowing unauthorized access to sensitive operations or data. This vulnerability can be exploited if the application has excessive permissions or if there are insecure configurations in the container setup.\n\n### General Mitigation Advice\n\n1. **Least Privilege Principle**: Ensure that the container runs with the least privileges necessary. Avoid running containers as the root user unless absolutely necessary.\n2. **Secure Configuration**: Use secure configurations for your container orchestration tools (e.g., Docker, Kubernetes) to prevent privilege escalation.\n3. **Regular Updates**: Keep your container images and dependencies up to date to mitigate known vulnerabilities.\n4. **Network Policies**: Implement strict network policies to control the communication between containers.\n5. **Security Scanning**: Regularly scan your container images for vulnerabilities using tools like Clair or Trivy.\n\n### Source Code Fix Recommendation\n\nTo mitigate the risk of privilege escalation in the context of the `CMD [\"npm\", \"run\", \"start\"]` command, ensure that:\n\n- The application does not run as the root user.\n- The Dockerfile specifies a non-root user to run the application.\n\nExample Dockerfile fix:\n\n```dockerfile\n# Use a base image\nFROM node:14\n\n# Create and set the working directory\nWORKDIR /usr/src/app\n\n# Copy package.json and package-lock.json\nCOPY package*.json ./\n\n# Install dependencies\nRUN npm install\n\n# Copy the rest of the application code\nCOPY . .\n\n# Create a non-root user and switch to it\nRUN useradd -m appuser\nUSER appuser\n\n# Expose the application port\nEXPOSE 3000\n\n# Start the application\nCMD [\"npm\", \"run\", \"start\"]\n```\n\n### Library Dependencies\n\nTo execute the code example properly, the following dependencies are typically required:\n\n- Node.js\n- npm (Node Package Manager)\n\n### OWASP Resources\n\n- [OWASP Docker Security Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/Docker_Security_Cheat_Sheet.html)\n- [OWASP Node.js Security Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/Nodejs_Security_Cheat_Sheet.html)\n\n### Common Weakness Enumeration (CWE)\n\n- [CWE-269: Improper Privilege Management](https://cwe.mitre.org/data/definitions/269.html)"
+                "markdown": "## Vulnerability Description\n\nThe application exposes the technology stack via HTTP response headers. When Express.js creates an application instance, it sets the 'X-Powered-By' header by default to indicate that the server is running Express. While this information is rarely critical, it facilitates framework fingerprinting. Attackers use this data to tailor their payloads to known vulnerabilities in specific versions of the framework or its underlying libraries, increasing the likelihood of a successful exploit.\n\nTo mitigate this risk, the application must suppress this header. There are two primary approaches in the Node.js/Express ecosystem. The first is to use the built-in method provided by the Express application object to disable the feature entirely. The second, and generally recommended approach, is to use the 'helmet' middleware package. Helmet is a secure collection of 15 small middleware that sets various HTTP headers, including hiding the X-Powered-By value, enhancing content security, and preventing clickjacking.\n\nDisabling the header reduces the attack surface by obscuring the underlying technology, forcing attackers to perform more generic or intensive reconnaissance. It is a standard hardening practice that requires minimal code changes and carries no performance penalty. Applying this fix ensures that the application adheres to the principle of least privilege regarding information disclosure.\n\n## Recommended Code Fix\n\n~~~javascript\nconst express = require('express');\nconst helmet = require('helmet');\n\nvar app = express();\n\n// Option 1: Use Helmet middleware which also handles other security headers\napp.use(helmet());\n\n// Option 2: Alternatively, if not using Helmet, explicitly disable the header\n// app.disable('x-powered-by');\n\n// Note: If using both, Helmet is preferred. If using only the disable method,\n// remove the helmet import and usage above.\n~~~\n\n## Dependencies Required by the Fix\n\n~~~javascript\nnpm install helmet express\n~~~\n\n## Additional Mitigation Advice\n\nUse the helmet middleware package to manage HTTP security headers, or call app.disable('x-powered-by') on the Express application instance before starting the server.\n\n## References\n\n- [CWE-200: Exposure of Sensitive Information to an Unauthorized Actor](https://cwe.mitre.org/data/definitions/200.html)\n- [Helmet: Help protect your Express apps by setting various HTTP headers](https://www.npmjs.com/package/helmet)\n- [Express Best Practices: Security](https://expressjs.com/en/advanced/best-practice-security.html)\n\n## Standalone Example (not your code)\n\n_A self-contained program written to illustrate this weakness, not taken from your project. Depending on the finding it may reproduce the vulnerable pattern, show the fix, or both; apply the Recommended Code Fix above to your code._\n\n```javascript\nconst express = require('express');\n\nconst app = express();\n\n// Vulnerable: Express automatically sets 'X-Powered-By: Express' header.\n// This exposes the technology stack to attackers for fingerprinting.\n\napp.get('/', (req, res) => {\n  res.send('Hello World');\n});\n\nconst PORT = process.env.PORT || 3000;\n\napp.listen(PORT, () => {\n  console.log(`Server listening on port ${PORT}`);\n  console.log('Check response headers for \"X-Powered-By: Express\"');\n});\n```\n\n**package.json**\n```json\n{\n  \"name\": \"vulnerable-app\",\n  \"version\": \"1.0.0\",\n  \"main\": \"index.js\",\n  \"dependencies\": {\n    \"express\": \"^4.18.2\"\n  }\n}\n```"
               },
               "properties": {
+                "cwe": [
+                  {
+                    "id": "CWE-200",
+                    "url": "https://cwe.mitre.org/data/definitions/200.html"
+                  }
+                ],
+                "kind": "FAIL",
+                "security-severity": "3.0",
                 "tags": [
-                  "resources.rules.missing-user"
+                  "security",
+                  "CWE-200"
                 ]
               }
             },
             {
-              "id": "glog-6572492f-a0f8-4f47-82ac-a9150b6415be",
+              "id": "7634aac4-6b1c-3fb9-bbc6-baa486938010",
+              "name": "Information Exposure Through Error Message",
+              "helpUri": "https://www.glog.ai/",
               "help": {
                 "text": "",
-                "markdown": "### Description\n\nThe \"XSS from user-controlled HTML data\" vulnerability occurs when an application includes untrusted data in a web page without proper validation or escaping, allowing attackers to execute arbitrary JavaScript in the context of the user's browser. This can lead to session hijacking, defacement, or redirection to malicious sites.\n\nIn JavaScript, this vulnerability often arises when user input is directly inserted into the DOM or used in JavaScript code without proper sanitization. The specific vulnerability sink in the example is the `console.log('error ' + err);` statement, where `err` is assumed to be user-controlled data.\n\n### General Mitigation Advice\n\n1. **Input Validation**: Validate and sanitize all user inputs on both the client and server sides.\n2. **Output Encoding**: Use appropriate encoding functions to escape data before inserting it into the HTML or JavaScript context.\n3. **Content Security Policy (CSP)**: Implement a strong CSP to restrict the sources from which scripts can be loaded.\n4. **Use Security Libraries**: Utilize libraries that automatically handle input sanitization and output encoding.\n\n### Source Code Fix Recommendation\n\nTo mitigate the vulnerability in the specific sink, ensure that the `err` variable is properly sanitized before being logged. You can use a library like `DOMPurify` to sanitize the input:\n\n```javascript\nconst DOMPurify = require('dompurify');\n\n// Assume err is user-controlled data\nlet sanitizedErr = DOMPurify.sanitize(err);\nconsole.log('error ' + sanitizedErr);\n```\n\n### Library Dependencies\n\nTo execute the code example properly, you need the following library:\n\n- `dompurify`: A library to sanitize HTML and prevent XSS attacks.\n\nYou can install it using npm:\n\n```bash\nnpm install dompurify\n```\n\n### Relevant Resources\n\n- [OWASP Cross-Site Scripting (XSS) Prevention Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/Cross_Site_Scripting_Prevention_Cheat_Sheet.html)\n- [OWASP Content Security Policy (CSP) Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/Content_Security_Policy_Cheat_Sheet.html)\n- [Common Weakness Enumeration: CWE-79](https://cwe.mitre.org/data/definitions/79.html)"
+                "markdown": "## Vulnerability Description\n\nThe identified code returns raw exception details (str(e)) directly to the client. This is a critical information disclosure vulnerability (CWE-209). When database drivers, ORM layers, or validation frameworks fail, their exception messages often contain sensitive internal data such as SQL query fragments, database schema details, file system paths, or stack traces. Exposing this information aids attackers in reconnaissance and further exploitation.\n\nTo mitigate this, the application should decouple internal logging from external responses. The exception should be captured and logged server-side using the Python logging module, which allows developers to retain full debugging context. The response sent to the caller must be sanitized and generic, ensuring no internal details are leaked.\n\nThe fix requires importing the logging module and creating a logger instance. The exception handler should use logger.exception() or logger.error() to record the stack trace and message to the server logs. The return statement should then be modified to return a static, non-specific error message.\n\n## Recommended Code Fix\n\n~~~python\nimport logging\n\nlogger = logging.getLogger(__name__)\n\ndef your_function_name(*args, **kwargs):\n    try:\n        # Original logic that may raise exceptions\n        pass\n    except Exception as e:\n        # Log the full exception details server-side\n        logger.exception(\"An internal error occurred during request processing\")\n        # Return a generic error message to the caller\n        return 0, \"An internal error occurred. Please try again later.\"\n~~~\n\n## Dependencies Required by the Fix\n\n~~~python\nNone (standard library only)\n~~~\n\n## Additional Mitigation Advice\n\nNever return raw exception messages or stack traces to end users. Always log detailed exceptions server-side for debugging purposes. Ensure that your logging configuration does not inadvertently expose these logs to unauthenticated users. Use standardized error responses for all failure cases.\n\n## References\n\n- [CWE-209: Generation of Error Message Containing Sensitive Information](https://cwe.mitre.org/data/definitions/209.html)\n- [Python Logging Module Documentation](https://docs.python.org/3/library/logging.html)\n\n## Standalone Example (not your code)\n\n_A self-contained program written to illustrate this weakness, not taken from your project. Depending on the finding it may reproduce the vulnerable pattern, show the fix, or both; apply the Recommended Code Fix above to your code._\n\n```python\nimport logging\nfrom typing import Tuple, Any\n\n# Configure logging to ensure details are kept server-side (conceptually)\nlogging.basicConfig(level=logging.ERROR)\nlogger = logging.getLogger(__name__)\n\ndef process_database_query(query: str) -> Tuple[int, str]:\n    \"\"\"\n    Simulates a database operation that might fail.\n    Vulnerable implementation returning raw exception details.\n    \"\"\"\n    try:\n        # Simulate a failure, e.g., invalid SQL syntax or connection error\n        if \"invalid\" in query.lower():\n            raise ValueError(f\"Syntax error near 'invalid': {query}\")\n        \n        # Simulate successful execution\n        return 1, \"Query executed successfully\"\n    \n    except Exception as e:\n        # VULNERABILITY: Returns raw exception string str(e) to the caller\n        # This leaks internal details like SQL fragments or stack traces\n        return 0, str(e)\n\ndef main() -> None:\n    # Test case with safe query\n    status, message = process_database_query(\"SELECT * FROM users\")\n    print(f\"Status: {status}, Message: {message}\")\n\n    # Test case with invalid query to trigger exception\n    status, message = process_database_query(\"SELECT invalid_column FROM users\")\n    print(f\"Status: {status}, Message: {message}\")\n    # Expected vulnerable output: \"Syntax error near 'invalid': SELECT invalid_column FROM users\"\n\nif __name__ == \"__main__\":\n    main()\n```\n\n**requirements.txt**\n```text\n# No external dependencies required; uses standard library only\n```"
               },
               "properties": {
+                "cwe": [
+                  {
+                    "id": "CWE-209",
+                    "url": "https://cwe.mitre.org/data/definitions/209.html"
+                  }
+                ],
+                "kind": "FAIL",
+                "security-severity": "5.0",
                 "tags": [
-                  "resources.rules.raw-html-concat"
+                  "security",
+                  "CWE-209"
                 ]
               }
             },
             {
-              "id": "glog-ea18c236-c7c5-4028-95cd-8d8acccb1e96",
+              "id": "936be520-5efa-322b-afa8-b855b20cae41",
+              "name": "Sensitive Data Exposure In API Response",
+              "helpUri": "https://www.glog.ai/",
               "help": {
                 "text": "",
-                "markdown": "### Description\n\nThe \"XSS Vulnerability from User-Controlled HTML Data\" occurs when an application includes untrusted data in a web page without proper validation or escaping, allowing an attacker to execute arbitrary JavaScript in the context of the user's browser. This can lead to session hijacking, defacement, or redirection to malicious sites.\n\nIn the context of the JavaScript code snippet provided:\n\n```javascript\nconsole.log('got ' + rows.length + ' rows');\n```\n\nIf `rows` is derived from user-controlled input and is not properly sanitized, it could lead to an XSS vulnerability if the data is rendered in the DOM or used in a way that affects the page's HTML or JavaScript execution.\n\n### General Mitigation Advice\n\n1. **Input Validation**: Validate and sanitize all user inputs on both the client and server sides.\n2. **Output Encoding**: Encode data before rendering it in the browser. Use libraries or frameworks that automatically handle encoding.\n3. **Content Security Policy (CSP)**: Implement CSP headers to restrict the sources from which scripts can be loaded and executed.\n4. **Use Trusted Libraries**: Utilize libraries that are designed to handle HTML safely, such as DOMPurify for sanitizing HTML.\n\n### Source Code Fix Recommendation\n\nTo mitigate the risk of XSS in the provided code snippet, ensure that any data used in the application is properly sanitized and encoded before being logged or rendered. If `rows` is derived from user input, ensure it is sanitized:\n\n```javascript\n// Assuming rows is an array of objects\nconst sanitizedRows = rows.map(row => {\n  return {\n    ...row,\n    // Sanitize each property that could be user-controlled\n    property: DOMPurify.sanitize(row.property)\n  };\n});\n\nconsole.log('got ' + sanitizedRows.length + ' rows');\n```\n\n### Library Dependencies\n\nTo execute the code example with the recommended fix, you will need the following library:\n\n- `dompurify`: A library to sanitize HTML and prevent XSS attacks.\n\n### OWASP Resources\n\n- [OWASP Cross-Site Scripting (XSS)](https://owasp.org/www-community/attacks/xss/)\n- [OWASP XSS Prevention Cheat Sheet](https://owasp.org/www-project-cheat-sheets/cheatsheets/Cross_Site_Scripting_Prevention_Cheat_Sheet.html)\n\n### Common Weakness Enumeration (CWE)\n\n- [CWE-79: Improper Neutralization of Input During Web Page Generation ('Cross-site Scripting')](https://cwe.mitre.org/data/definitions/79.html)"
+                "markdown": "Sensitive Data Exposure in API Response\n\n## Standalone Example (not your code)\n\n_A self-contained program written to illustrate this weakness, not taken from your project. Depending on the finding it may reproduce the vulnerable pattern, show the fix, or both; apply the Recommended Code Fix above to your code._\n\n## Description\n\nSensitive Data Exposure in API Response is a vulnerability that occurs when an application unintentionally exposes sensitive information in its responses. This can happen when an application does not properly validate or sanitize the data it sends in its responses. In JavaScript, this can occur when using the `res.json()` function to send error information back to the client. If the error object contains sensitive information, such as database details, user credentials, or other confidential data, and this is not properly handled, it can lead to a data breach.\n\n## Mitigation Advice\n\nTo mitigate this vulnerability, it is recommended to avoid sending raw error objects in the response. Instead, log the error details on the server side and send a generic error message to the client. This way, you can avoid exposing any sensitive information.\n\n## Source Code Fix Recommendation\n\nInstead of sending the raw error object, you can send a custom error message:\n\n```javascript\n// Instead of this\nres.json(err);\n\n// Do this\nres.json({ message: 'An error occurred, please try again later.' });\n```\n\n## Library Dependencies\n\nThe code example provided requires the Express.js library to execute properly.\n\n## References\n\n- [OWASP API Security: Data Exposure](https://owasp.org/www-project-api-security/)\n- [OWASP Top 10-2017 A3-Sensitive Data Exposure](https://owasp.org/www-project-top-ten/2017/A3_2017-Sensitive_Data_Exposure)\n- [CWE-209: Information Exposure Through an Error Message](https://cwe.mitre.org/data/definitions/209.html)"
               },
               "properties": {
+                "cwe": [
+                  {
+                    "id": "CWE-200",
+                    "url": "https://cwe.mitre.org/data/definitions/200.html"
+                  }
+                ],
+                "kind": "FAIL",
+                "security-severity": "5.0",
                 "tags": [
-                  "resources.rules.raw-html-concat"
+                  "security",
+                  "CWE-200"
                 ]
               }
             },
             {
-              "id": "glog-e4a4d2a0-f4b2-4b52-8422-bbb2b6464250",
+              "id": "9680e6fe-64bb-3c6f-ab8a-be692281ed32",
+              "name": "Sensitive Data Exposure In API Response",
+              "helpUri": "https://www.glog.ai/",
               "help": {
                 "text": "",
-                "markdown": "### Description\n\nThe \"XSS Vulnerability from User-Controlled HTML Data\" in JavaScript occurs when an application includes untrusted data in a web page without proper validation or escaping. This can allow an attacker to execute arbitrary JavaScript code in the context of the user's browser, leading to potential data theft, session hijacking, or other malicious activities.\n\nIn the provided code snippet, the vulnerability arises from the use of `console.log('rows? ' + rows);` where `rows` is assumed to be user-controlled data. If `rows` contains malicious JavaScript code, it could be executed in the browser's console, leading to an XSS attack.\n\n### General Mitigation Advice\n\n1. **Input Validation**: Always validate and sanitize user inputs on both the client and server sides.\n2. **Output Encoding**: Encode data before rendering it in the browser to prevent execution of malicious scripts.\n3. **Content Security Policy (CSP)**: Implement CSP headers to restrict the sources from which scripts can be loaded.\n4. **Use Security Libraries**: Utilize libraries that provide built-in protection against XSS attacks.\n\n### Source Code Fix Recommendation\n\nTo mitigate the XSS vulnerability in the given code, ensure that the `rows` variable is properly sanitized and encoded before being logged. Here is a revised version of the code:\n\n```javascript\n// Assuming rows is a string, sanitize it before logging\nfunction sanitizeInput(input) {\n    return input.replace(/</g, \"&lt;\").replace(/>/g, \"&gt;\");\n}\n\nconst sanitizedRows = sanitizeInput(rows);\nconsole.log('rows? ' + sanitizedRows);\n```\n\n### Library Dependencies\n\nThe code example provided does not require any external library dependencies to execute properly.\n\n### OWASP Resources\n\n- [OWASP Cross-Site Scripting (XSS)](https://owasp.org/www-community/attacks/xss/)\n- [OWASP XSS Prevention Cheat Sheet](https://owasp.org/www-project-cheat-sheets/cheatsheets/Cross_Site_Scripting_Prevention_Cheat_Sheet.html)\n\n### Common Weakness Enumeration (CWE)\n\n- [CWE-79: Improper Neutralization of Input During Web Page Generation ('Cross-site Scripting')](https://cwe.mitre.org/data/definitions/79.html)"
+                "markdown": "Sensitive Data Exposure in API Response\n\n## Standalone Example (not your code)\n\n_A self-contained program written to illustrate this weakness, not taken from your project. Depending on the finding it may reproduce the vulnerable pattern, show the fix, or both; apply the Recommended Code Fix above to your code._\n\n## Description\n\nSensitive Data Exposure in API Response is a vulnerability that occurs when an API unintentionally exposes sensitive information in its responses. This can happen when developers include sensitive data in the response objects without proper filtering or sanitization. In JavaScript, this can occur when using the `res.json()` function to send JSON responses without properly checking the data being sent.\n\n## Mitigation Advice\n\nTo mitigate this vulnerability, developers should:\n\n- Always validate, filter, and sanitize data before sending it in a response.\n- Implement proper access controls to ensure that only authorized users can access sensitive data.\n- Use encryption to protect sensitive data in transit and at rest.\n- Avoid storing sensitive data unnecessarily. If you must store sensitive data, it should be encrypted and securely managed.\n- Regularly review and update your security configurations and controls.\n\n## Source Code Fix Recommendation\n\nIf `ret` contains sensitive data, you should remove or anonymize this data before sending the response. For example:\n\n```javascript\n// Assuming ret is an object with sensitive data in 'password' field\ndelete ret.password;\nres.json(ret);\n```\n\nOr, if you need to return only specific fields, you can create a new object with only these fields:\n\n```javascript\nres.json({\n  username: ret.username,\n  email: ret.email,\n  // other non-sensitive fields...\n});\n```\n\n## Library Dependencies\n\nThe code example provided uses the `res.json()` function, which is part of the Express.js library. Therefore, the Express.js library is required for the code to execute properly.\n\n## References\n\n- [OWASP API Security: Data Exposure](https://owasp.org/www-project-api-security/)\n- [OWASP Top 10-2017 A3-Sensitive Data Exposure](https://owasp.org/www-project-top-ten/2017/A3_2017-Sensitive_Data_Exposure)\n- [CWE-200: Information Exposure](https://cwe.mitre.org/data/definitions/200.html)"
               },
               "properties": {
+                "cwe": [
+                  {
+                    "id": "CWE-200",
+                    "url": "https://cwe.mitre.org/data/definitions/200.html"
+                  }
+                ],
+                "kind": "FAIL",
+                "security-severity": "5.0",
                 "tags": [
-                  "resources.rules.raw-html-concat"
+                  "security",
+                  "CWE-200"
                 ]
               }
             },
             {
-              "id": "glog-9a893760-cbaa-49af-a718-c919f5e28be7",
+              "id": "b4efb9f0-13df-378a-b5a0-7ca9e386b4ed",
+              "name": "Error Details Exposed In Response",
+              "helpUri": "https://www.glog.ai/",
               "help": {
                 "text": "",
-                "markdown": "### Description\n\nThe \"Explicit Unescape in Pug Template Leading to XSS Vulnerability\" occurs when user input is directly inserted into a Pug template without proper escaping, allowing an attacker to inject malicious scripts. In the given code example, the use of `!=` in Pug templates explicitly unescapes the content, which can lead to Cross-Site Scripting (XSS) if `searchText` contains malicious input.\n\n### General Mitigation Advice\n\n1. **Escape User Input**: Always escape user input before rendering it in the template. Use the `=` operator in Pug to automatically escape HTML.\n2. **Validate Input**: Implement input validation to ensure that only expected data is processed.\n3. **Content Security Policy (CSP)**: Implement CSP headers to mitigate the impact of XSS by restricting the sources of content that can be loaded.\n4. **Use Security Libraries**: Utilize libraries like DOMPurify to sanitize HTML content.\n\n### Source Code Fix Recommendation\n\nTo fix the vulnerability, change the `!=` operator to `=` in the Pug template to ensure that the `searchText` is properly escaped:\n\n```pug\nh1= 'Search Results for: ' + searchText\n```\n\n### Library Dependencies\n\nTo execute the Pug template properly, you need the following library dependencies:\n\n- `pug`: A high-performance template engine heavily influenced by Haml and implemented with JavaScript for Node.js and browsers.\n\n### OWASP Resources\n\n- [OWASP Cross Site Scripting (XSS)](https://owasp.org/www-community/attacks/xss/)\n- [OWASP Secure Coding Practices - Quick Reference Guide](https://owasp.org/www-project-secure-coding-practices-quick-reference-guide/)\n\n### Common Weakness Enumeration (CWE)\n\n- [CWE-79: Improper Neutralization of Input During Web Page Generation ('Cross-site Scripting')](https://cwe.mitre.org/data/definitions/79.html)"
+                "markdown": "\"Exposure of Error Details Vulnerability\"\n\n## Standalone Example (not your code)\n\n_A self-contained program written to illustrate this weakness, not taken from your project. Depending on the finding it may reproduce the vulnerable pattern, show the fix, or both; apply the Recommended Code Fix above to your code._\n\n## Description\n\nExposure of Error Details Vulnerability in JavaScript refers to the situation where an application provides too much information in error messages. This can lead to potential security risks as attackers can use this information to gain insights about the system, its structure, or its weaknesses. \n\nIn the given code snippet, `res.json(ret);` is potentially vulnerable if `ret` contains sensitive error details that should not be exposed to the client.\n\n## Mitigation Advice\n\nTo mitigate this vulnerability, it is recommended to handle errors properly and avoid sending detailed error information to the client. Instead, log the detailed error information server-side where it can be used for debugging and send a generic error message to the client.\n\n## Source Code Fix Recommendation\n\n```javascript\ntry {\n    // some code that might throw an error\n} catch (error) {\n    console.error(error); // log the detailed error server-side\n    res.json({ error: 'An error occurred' }); // send a generic error message to the client\n}\n```\n\n## Library Dependencies\n\nThe code example requires the `express` library to execute properly.\n\n## References\n\n- [OWASP Top 10 - A3:2017-Sensitive Data Exposure](https://owasp.org/www-project-top-ten/2017/A3_2017-Sensitive_Data_Exposure)\n- [CWE-209: Information Exposure Through an Error Message](https://cwe.mitre.org/data/definitions/209.html)"
               },
               "properties": {
+                "cwe": [
+                  {
+                    "id": "CWE-209",
+                    "url": "https://cwe.mitre.org/data/definitions/209.html"
+                  }
+                ],
+                "kind": "FAIL",
+                "security-severity": "5.0",
                 "tags": [
-                  "javascript.express.security.audit.xss.pug.explicit-unescape.template-explicit-unescape"
+                  "security",
+                  "CWE-209"
                 ]
               }
             },
             {
-              "id": "glog-b3c6126d-3e40-4b40-8c5f-a458a177a034",
+              "id": "ed1e24d0-6b69-3db2-b20b-59d661c04e45",
+              "name": "Error Details Exposed In Response",
+              "helpUri": "https://www.glog.ai/",
               "help": {
                 "text": "",
-                "markdown": "### Description\n\nThe \"XSS Vulnerability from User-Controlled HTML Data\" refers to a security flaw where an attacker can inject malicious scripts into web applications by exploiting user-controlled input fields. In JavaScript, this often occurs when user input is not properly sanitized and is directly inserted into HTML content or executed as code. This can lead to unauthorized actions, data theft, and other malicious activities.\n\nIn the provided code snippet, the vulnerability arises from the use of user input (`searchText`) in a SQL query without proper sanitization or parameterization. This can lead to SQL Injection, which is a separate but related issue. However, if the results of this query are rendered directly into an HTML page without proper escaping, it can also lead to XSS vulnerabilities.\n\n### General Mitigation Advice\n\n1. **Input Validation and Sanitization**: Always validate and sanitize user inputs. Use libraries or frameworks that automatically handle this for you.\n2. **Parameterized Queries**: Use parameterized queries to prevent SQL Injection, which can indirectly help prevent XSS by ensuring that only valid data is processed.\n3. **Output Encoding**: Ensure that any data rendered into HTML is properly encoded to prevent script execution.\n4. **Content Security Policy (CSP)**: Implement CSP headers to restrict the sources from which scripts can be loaded and executed.\n\n### Source Code Fix Recommendation\n\nTo mitigate the vulnerability in the provided code, use parameterized queries to prevent SQL Injection and ensure that any data rendered into HTML is properly escaped.\n\n```javascript\ndb.all(\"select id,name,description from item where name like ?\", ['%' + searchText + '%'], function (err, rows) {\n  if (err) {\n    console.log('error ' + err);\n    cb(err);\n  } else {\n    console.log('rows? ' + rows);\n    console.log('got ' + rows.length + ' rows');\n    const ret = {\n      searchText: searchText,\n      rows: rows\n    };\n    cb(null, ret);\n  }\n});\n```\n\n### Library Dependencies\n\nThe code example requires the following library to execute properly:\n\n- `sqlite3`: This library is used to interact with SQLite databases in Node.js applications.\n\n### OWASP Resources\n\n- [OWASP Cross-Site Scripting (XSS)](https://owasp.org/www-community/attacks/xss/)\n- [OWASP SQL Injection Prevention Cheat Sheet](https://owasp.org/www-project-cheat-sheets/cheatsheets/SQL_Injection_Prevention_Cheat_Sheet.html)\n\n### Common Weakness Enumeration (CWE)\n\n- [CWE-79: Improper Neutralization of Input During Web Page Generation ('Cross-site Scripting')](https://cwe.mitre.org/data/definitions/79.html)\n- [CWE-89: Improper Neutralization of Special Elements used in an SQL Command ('SQL Injection')](https://cwe.mitre.org/data/definitions/89.html)"
+                "markdown": "\"Exposure of Error Details Vulnerability\"\n\n## Standalone Example (not your code)\n\n_A self-contained program written to illustrate this weakness, not taken from your project. Depending on the finding it may reproduce the vulnerable pattern, show the fix, or both; apply the Recommended Code Fix above to your code._\n\n## Description\n\nExposure of Error Details Vulnerability in JavaScript refers to the situation where an application provides too much information in error messages. This can lead to potential security risks as it can provide attackers with valuable information about the system, such as the structure of your database, the technology you're using, or even the logic of your code. In the given code snippet, `res.json(err);` is sending the entire error object to the client, which can expose sensitive information.\n\n## Mitigation Advice\n\nTo mitigate this vulnerability, it is recommended to handle errors properly and not to expose any sensitive information in error messages. Instead of sending the entire error object to the client, you should send a custom error message. \n\n## Source Code Fix Recommendation\n\nInstead of:\n\n```javascript\nres.json(err);\n```\n\nYou should use:\n\n```javascript\nres.status(500).json({ message: 'An error occurred, please try again later.' });\n```\n\nThis way, you're not exposing any sensitive information about your system.\n\n## Library Dependencies\n\nThe code example provided uses the `express` library in Node.js.\n\n## References\n\n- [OWASP Error Handling](https://cheatsheetseries.owasp.org/cheatsheets/Error_Handling_Cheat_Sheet.html)\n- [CWE-209: Information Exposure Through an Error Message](https://cwe.mitre.org/data/definitions/209.html)"
               },
               "properties": {
+                "cwe": [
+                  {
+                    "id": "CWE-209",
+                    "url": "https://cwe.mitre.org/data/definitions/209.html"
+                  }
+                ],
+                "kind": "FAIL",
+                "security-severity": "5.0",
                 "tags": [
-                  "resources.rules.raw-html-concat"
-                ]
-              }
-            },
-            {
-              "id": "glog-7c8f4a12-79be-4ea6-b98b-d606c6a52e8e",
-              "help": {
-                "text": "",
-                "markdown": "### Description\n\nCross-Site Scripting (XSS) is a security vulnerability that allows an attacker to inject malicious scripts into content from otherwise trusted websites. In the context of a Pug template, this vulnerability can occur when user input is not properly sanitized before being rendered in the HTML output. The specific vulnerability sink in the code example is:\n\n```pug\nh1!= 'Search Results for: ' + searchText\n```\n\nIn this line, the `searchText` variable is directly concatenated into the HTML without any escaping or sanitization, which can lead to XSS if `searchText` contains malicious scripts.\n\n### General Mitigation Advice\n\n1. **Escape User Input**: Always escape user input before rendering it in the HTML. Use appropriate escaping functions provided by the template engine or manually escape special characters.\n2. **Validate Input**: Implement strict input validation to ensure that only expected data is processed.\n3. **Content Security Policy (CSP)**: Implement CSP headers to restrict the execution of scripts and mitigate the impact of XSS.\n4. **Use Security Libraries**: Utilize libraries that automatically handle escaping and sanitization.\n\n### Source Code Fix Recommendation\n\nTo fix the XSS vulnerability in the Pug template, use the `h1=` syntax which automatically escapes the content:\n\n```pug\nh1= 'Search Results for: ' + searchText\n```\n\nThis change ensures that any special characters in `searchText` are properly escaped, preventing the execution of malicious scripts.\n\n### Library Dependencies\n\nTo execute the Pug template code properly, you need the following library dependencies:\n\n- `pug`: The Pug template engine for rendering templates.\n\nYou can install it using npm:\n\n```bash\nnpm install pug\n```\n\n### OWASP Resources\n\n- [OWASP Cross-Site Scripting (XSS)](https://owasp.org/www-community/attacks/xss/)\n- [OWASP XSS Prevention Cheat Sheet](https://owasp.org/www-project-cheat-sheets/cheatsheets/Cross_Site_Scripting_Prevention_Cheat_Sheet.html)\n\n### Common Weakness Enumeration (CWE)\n\n- [CWE-79: Improper Neutralization of Input During Web Page Generation ('Cross-site Scripting')](https://cwe.mitre.org/data/definitions/79.html)"
-              },
-              "properties": {
-                "tags": [
-                  "resources.rules.template-explicit-unescape"
+                  "security",
+                  "CWE-209"
                 ]
               }
             }
@@ -131,283 +207,316 @@
       "language": "en-US",
       "results": [
         {
-          "ruleId": "glog-60f61826-f3ea-449d-a92d-597a1fc9048d",
+          "ruleId": "7634aac4-6b1c-3fb9-bbc6-baa486938010",
           "kind": "fail",
           "level": "warning",
           "message": {
-            "text": "XSS Vulnerability from User-Controlled HTML Data"
+            "text": "Information Exposure Through Error Message"
           },
           "locations": [
             {
               "physicalLocation": {
                 "artifactLocation": {
-                  "uri": "service/search.js",
+                  "uri": ".github/glog-action/gitlab_mr.py",
                   "uriBaseId": "%SRCROOT%"
                 },
                 "region": {
-                  "startLine": 6,
-                  "startColumn": 3,
-                  "endLine": 23,
-                  "endColumn": 5,
+                  "startLine": 329,
+                  "startColumn": 13,
+                  "endLine": 329,
+                  "endColumn": 29,
                   "snippet": {
-                    "text": "  db.all(\"select id,name,description from item where name like '%\" + searchText + \"%'\", [], function (err, rows) {\n  //db.all(\"select id,name,description from item where name like '%?%'\", [searchText], function (err, rows) {\n    if (err) {\n      console.log('error ' + err);\n      cb(err);\n      //res.redirect('/search')\n    } else {\n      //console.log(req.body);\n      console.log('rows? ' + rows);\n      console.log('got ' + rows.length + ' rows');\n      const ret = {\n        searchText: searchText,\n        rows: rows\n      };\n      cb(null, ret);\n      //res.render('searchResult', ret)\n    }\n  });"
-                  }
+                    "text": "            return 0, str(e)"
+                  },
+                  "sourceLanguage": "python"
                 }
               }
             }
           ],
-          "fingerprints": {
-            "matchBasedId/v1": "6f69cf8f757b83d382d9b32b4fbce22185ed275ffdd97e27b0309e8bd2de072483b903263ce53fc3ef36b51c30b2b6ccf4fb5d3790b7ea67b262f682c24a5d17_0"
+          "partialFingerprints": {
+            "glog-pfp-ruleFileLineCode/v1": "de7a74a81320c4e7f70b2620894307b110b3b8beb5441168cc67d1efa9272cfc",
+            "glog-pfp-ruleFileCode/v1": "029faddbf3ed953abb10fa09aad2db9ffe1c48e63142630d84fff314ddbc41d4"
           },
-          "properties": {}
+          "fingerprints": {
+            "glog-fp-ruleFileCode/v1": "029faddbf3ed953abb10fa09aad2db9ffe1c48e63142630d84fff314ddbc41d4"
+          },
+          "properties": {
+            "glog-source-rule-id": "resources.rules.glog-python.python-exception-detail-returned-to-caller",
+            "glog-source-cwe": "CWE-209"
+          }
         },
         {
-          "ruleId": "glog-2923dfe8-bf9a-4808-831d-8f294e43d275",
+          "ruleId": "4e375b1f-e5b3-3171-bd12-c87172f0cc6c",
           "kind": "fail",
-          "level": "warning",
+          "level": "note",
           "message": {
-            "text": "Container Privilege Escalation Vulnerability"
+            "text": "X-Powered-By Header Not Disabled"
           },
           "locations": [
             {
               "physicalLocation": {
                 "artifactLocation": {
-                  "uri": "Dockerfile",
+                  "uri": "app.js",
                   "uriBaseId": "%SRCROOT%"
                 },
                 "region": {
-                  "startLine": 8,
+                  "startLine": 12,
                   "startColumn": 1,
-                  "endLine": 8,
-                  "endColumn": 28,
+                  "endLine": 12,
+                  "endColumn": 20,
                   "snippet": {
-                    "text": "CMD [\"npm\", \"run\", \"start\"]"
-                  }
+                    "text": "var app = express();"
+                  },
+                  "sourceLanguage": "javascript"
                 }
               }
             }
           ],
-          "fingerprints": {
-            "matchBasedId/v1": "f3be08a89ae954d84a2cdcbbd503a9feb2d4db7c4d0f13f27061b610e82acd564a9fb15682963112e935c42a2d7e6cbc4a449656f24aea9faee76f7fd0d8341e_0"
+          "partialFingerprints": {
+            "glog-pfp-ruleFileLineCode/v1": "20f97033faf440a130a49bed82b63039eb3a1bdf9a73901a3f8ff1795e9587f7",
+            "glog-pfp-ruleFileCode/v1": "974be5295f29066dc43fb77bd071f5eceac4a2caedd7a35595547aac1ce750c4"
           },
-          "properties": {}
+          "fingerprints": {
+            "glog-fp-ruleFileCode/v1": "974be5295f29066dc43fb77bd071f5eceac4a2caedd7a35595547aac1ce750c4"
+          },
+          "properties": {
+            "glog-source-rule-id": "resources.rules.glog-javascript.javascript.express.x-powered-by-not-disabled",
+            "glog-source-cwe": "CWE-200"
+          }
         },
         {
-          "ruleId": "glog-5fc85d1c-1302-4118-a76e-828be9a56cc1",
+          "ruleId": "42b9f346-211b-328a-ac66-2732c332b546",
           "kind": "fail",
-          "level": "warning",
+          "level": "note",
           "message": {
-            "text": "Container Privilege Escalation Vulnerability"
+            "text": "Missing Security Headers"
           },
           "locations": [
             {
               "physicalLocation": {
                 "artifactLocation": {
-                  "uri": "Dockerfile",
+                  "uri": "app.js",
                   "uriBaseId": "%SRCROOT%"
                 },
                 "region": {
-                  "startLine": 8,
+                  "startLine": 27,
                   "startColumn": 1,
-                  "endLine": 8,
-                  "endColumn": 28,
+                  "endLine": 27,
+                  "endColumn": 23,
                   "snippet": {
-                    "text": "CMD [\"npm\", \"run\", \"start\"]"
-                  }
+                    "text": "app.use(express.static(path.join(__dirname, 'public')));"
+                  },
+                  "sourceLanguage": "javascript"
                 }
               }
             }
           ],
-          "fingerprints": {
-            "matchBasedId/v1": "b6044864221464567038bfcbc7d4738a0deaafa61a6d18f719f3c1b93ac792ff0fcc54a7fe9d1fc8da8f2c830dbccb23528b50acca3804de4cf34e5cf17cfa48_0"
+          "partialFingerprints": {
+            "glog-pfp-ruleFileLineCode/v1": "e67a9fb91c37746200d7bbe89ce97e56a83115a805246f8f3dedd7c36c3eddbc",
+            "glog-pfp-ruleFileCode/v1": "b0aa08477120edfd7cee8ff33347268c15cc1ade59e4c5ba6b0f75fa98045829"
           },
-          "properties": {}
+          "fingerprints": {
+            "glog-fp-ruleFileCode/v1": "b0aa08477120edfd7cee8ff33347268c15cc1ade59e4c5ba6b0f75fa98045829"
+          },
+          "properties": {
+            "glog-source-rule-id": "resources.rules.glog-javascript.glog-express-no-helmet",
+            "glog-source-cwe": "CWE-693"
+          }
         },
         {
-          "ruleId": "glog-6572492f-a0f8-4f47-82ac-a9150b6415be",
+          "ruleId": "32ffea11-90b4-3f60-b24c-9393700f1732",
           "kind": "fail",
-          "level": "warning",
+          "level": "note",
           "message": {
-            "text": "XSS from user-controlled HTML data"
+            "text": "Static File Serving Without Security Headers"
           },
           "locations": [
             {
               "physicalLocation": {
                 "artifactLocation": {
-                  "uri": "service/search.js",
+                  "uri": "app.js",
                   "uriBaseId": "%SRCROOT%"
                 },
                 "region": {
-                  "startLine": 9,
+                  "startLine": 27,
+                  "startColumn": 1,
+                  "endLine": 27,
+                  "endColumn": 56,
+                  "snippet": {
+                    "text": "app.use(express.static(path.join(__dirname, 'public')));"
+                  },
+                  "sourceLanguage": "javascript"
+                }
+              }
+            }
+          ],
+          "partialFingerprints": {
+            "glog-pfp-ruleFileLineCode/v1": "275c61e7f634a1fea4d18b4914fa011499025304d77c1bfe45cdcb7d4b9b21b7",
+            "glog-pfp-ruleFileCode/v1": "d8a0b6ee9a06a7e8474a032515b4c1d1ca27795b80e613e4f34ef191849e1435"
+          },
+          "fingerprints": {
+            "glog-fp-ruleFileCode/v1": "d8a0b6ee9a06a7e8474a032515b4c1d1ca27795b80e613e4f34ef191849e1435"
+          },
+          "properties": {
+            "glog-source-rule-id": "resources.rules.glog-javascript.glog-express-static-no-headers",
+            "glog-source-cwe": "CWE-693"
+          }
+        },
+        {
+          "ruleId": "ed1e24d0-6b69-3db2-b20b-59d661c04e45",
+          "kind": "fail",
+          "level": "warning",
+          "message": {
+            "text": "Error Details Exposed In Response"
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "routes/api.js",
+                  "uriBaseId": "%SRCROOT%"
+                },
+                "region": {
+                  "startLine": 12,
                   "startColumn": 7,
-                  "endLine": 9,
-                  "endColumn": 35,
+                  "endLine": 12,
+                  "endColumn": 20,
                   "snippet": {
-                    "text": "      console.log('error ' + err);"
-                  }
+                    "text": "      res.json(err);"
+                  },
+                  "sourceLanguage": "javascript"
                 }
               }
             }
           ],
-          "fingerprints": {
-            "matchBasedId/v1": "1a153d129f1f8c6c858e1cbe53faac2635371c38eda593b1d3c5fc52d883e4b8df9b7d818ff9a4d137701f32451a86e3df473614d10c30e133f7910860792ae0_0"
+          "partialFingerprints": {
+            "glog-pfp-ruleFileLineCode/v1": "bf459349b9857d5f2a7b1686a38716951cf85012bfac7067800c4a20bea2287d",
+            "glog-pfp-ruleFileCode/v1": "e916ede1f675f9c62b0f3f4a34064e5a4b0a26158aaf10bd5897083e66329eea"
           },
-          "properties": {}
+          "fingerprints": {
+            "glog-fp-ruleFileCode/v1": "e916ede1f675f9c62b0f3f4a34064e5a4b0a26158aaf10bd5897083e66329eea"
+          },
+          "properties": {
+            "glog-source-rule-id": "resources.rules.glog-javascript.glog-error-details-exposed",
+            "glog-source-cwe": "CWE-209"
+          }
         },
         {
-          "ruleId": "glog-ea18c236-c7c5-4028-95cd-8d8acccb1e96",
+          "ruleId": "936be520-5efa-322b-afa8-b855b20cae41",
           "kind": "fail",
           "level": "warning",
           "message": {
-            "text": "XSS Vulnerability from User-Controlled HTML Data"
+            "text": "Sensitive Data Exposure In API Response"
           },
           "locations": [
             {
               "physicalLocation": {
                 "artifactLocation": {
-                  "uri": "service/search.js",
+                  "uri": "routes/api.js",
+                  "uriBaseId": "%SRCROOT%"
+                },
+                "region": {
+                  "startLine": 12,
+                  "startColumn": 7,
+                  "endLine": 12,
+                  "endColumn": 20,
+                  "snippet": {
+                    "text": "      res.json(err);"
+                  },
+                  "sourceLanguage": "javascript"
+                }
+              }
+            }
+          ],
+          "partialFingerprints": {
+            "glog-pfp-ruleFileLineCode/v1": "e6b465217b0e2afe7ad2ac4911c4a6f6e5e17a37c24ddec9d9221e8ac1fa1038",
+            "glog-pfp-ruleFileCode/v1": "77726cf6a89db88ca124eb1b55eaf5eda92897c496e4951c377beda8be979c56"
+          },
+          "fingerprints": {
+            "glog-fp-ruleFileCode/v1": "77726cf6a89db88ca124eb1b55eaf5eda92897c496e4951c377beda8be979c56"
+          },
+          "properties": {
+            "glog-source-rule-id": "resources.rules.glog-javascript.glog-user-data-in-response",
+            "glog-source-cwe": "CWE-200"
+          }
+        },
+        {
+          "ruleId": "b4efb9f0-13df-378a-b5a0-7ca9e386b4ed",
+          "kind": "fail",
+          "level": "warning",
+          "message": {
+            "text": "Error Details Exposed In Response"
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "routes/api.js",
                   "uriBaseId": "%SRCROOT%"
                 },
                 "region": {
                   "startLine": 15,
                   "startColumn": 7,
                   "endLine": 15,
-                  "endColumn": 51,
+                  "endColumn": 20,
                   "snippet": {
-                    "text": "      console.log('got ' + rows.length + ' rows');"
-                  }
+                    "text": "      res.json(ret);"
+                  },
+                  "sourceLanguage": "javascript"
                 }
               }
             }
           ],
-          "fingerprints": {
-            "matchBasedId/v1": "0b410b7d7defe10bcbc89d453a8781ecbb368d42d11bd40b75a27095e8e6729bf7afa2b4c82fb7c2c25a8e5077aae45ba9f5fd602b16750f0ebfde1c489882b6_1"
+          "partialFingerprints": {
+            "glog-pfp-ruleFileLineCode/v1": "5e5a97eb99fef0af7811344abeaade149fdc52d9225cbfa9209bf2b9ad810e90",
+            "glog-pfp-ruleFileCode/v1": "b38501494984fc33135be49de72e6cce1230a777105a85de6aad0fee7f3848e7"
           },
-          "properties": {}
+          "fingerprints": {
+            "glog-fp-ruleFileCode/v1": "b38501494984fc33135be49de72e6cce1230a777105a85de6aad0fee7f3848e7"
+          },
+          "properties": {
+            "glog-source-rule-id": "resources.rules.glog-javascript.glog-error-details-exposed",
+            "glog-source-cwe": "CWE-209"
+          }
         },
         {
-          "ruleId": "glog-e4a4d2a0-f4b2-4b52-8422-bbb2b6464250",
+          "ruleId": "9680e6fe-64bb-3c6f-ab8a-be692281ed32",
           "kind": "fail",
           "level": "warning",
           "message": {
-            "text": "XSS Vulnerability from User-Controlled HTML Data"
+            "text": "Sensitive Data Exposure In API Response"
           },
           "locations": [
             {
               "physicalLocation": {
                 "artifactLocation": {
-                  "uri": "service/search.js",
+                  "uri": "routes/api.js",
                   "uriBaseId": "%SRCROOT%"
                 },
                 "region": {
-                  "startLine": 14,
+                  "startLine": 15,
                   "startColumn": 7,
-                  "endLine": 14,
-                  "endColumn": 36,
+                  "endLine": 15,
+                  "endColumn": 20,
                   "snippet": {
-                    "text": "      console.log('rows? ' + rows);"
-                  }
+                    "text": "      res.json(ret);"
+                  },
+                  "sourceLanguage": "javascript"
                 }
               }
             }
           ],
+          "partialFingerprints": {
+            "glog-pfp-ruleFileLineCode/v1": "fdc8ec492565b624b558e6dc1a7e64865bbf41fe508a07f359be9607649e02a6",
+            "glog-pfp-ruleFileCode/v1": "b5f0cd81a6989919c99a9a88f8e9b47a1f8d716ebf8c81fee482621d57dc642c"
+          },
           "fingerprints": {
-            "matchBasedId/v1": "0b410b7d7defe10bcbc89d453a8781ecbb368d42d11bd40b75a27095e8e6729bf7afa2b4c82fb7c2c25a8e5077aae45ba9f5fd602b16750f0ebfde1c489882b6_0"
+            "glog-fp-ruleFileCode/v1": "b5f0cd81a6989919c99a9a88f8e9b47a1f8d716ebf8c81fee482621d57dc642c"
           },
-          "properties": {}
-        },
-        {
-          "ruleId": "glog-9a893760-cbaa-49af-a718-c919f5e28be7",
-          "kind": "fail",
-          "level": "warning",
-          "message": {
-            "text": "Explicit Unescape in Pug Template Leading to XSS Vulnerability"
-          },
-          "locations": [
-            {
-              "physicalLocation": {
-                "artifactLocation": {
-                  "uri": "views/searchResult.pug",
-                  "uriBaseId": "%SRCROOT%"
-                },
-                "region": {
-                  "startLine": 4,
-                  "startColumn": 3,
-                  "endLine": 4,
-                  "endColumn": 43,
-                  "snippet": {
-                    "text": "  h1!= 'Search Results for: ' + searchText"
-                  }
-                }
-              }
-            }
-          ],
-          "fingerprints": {
-            "matchBasedId/v1": "cae14e34e0cdf0db70e487b90caa8399362e5bf1ca5c674a0ebf3cfb77331ba4124f2e2f37bea9b9c3ba922b11aac46f7db2c5008a180cc79dd0af9d4c627c91_0"
-          },
-          "properties": {}
-        },
-        {
-          "ruleId": "glog-b3c6126d-3e40-4b40-8c5f-a458a177a034",
-          "kind": "fail",
-          "level": "warning",
-          "message": {
-            "text": "XSS Vulnerability from User-Controlled HTML Data"
-          },
-          "locations": [
-            {
-              "physicalLocation": {
-                "artifactLocation": {
-                  "uri": "service/search.js",
-                  "uriBaseId": "%SRCROOT%"
-                },
-                "region": {
-                  "startLine": 6,
-                  "startColumn": 3,
-                  "endLine": 23,
-                  "endColumn": 6,
-                  "snippet": {
-                    "text": "  db.all(\"select id,name,description from item where name like '%\" + searchText + \"%'\", [], function (err, rows) {\n  //db.all(\"select id,name,description from item where name like '%?%'\", [searchText], function (err, rows) {\n    if (err) {\n      console.log('error ' + err);\n      cb(err);\n      //res.redirect('/search')\n    } else {\n      //console.log(req.body);\n      console.log('rows? ' + rows);\n      console.log('got ' + rows.length + ' rows');\n      const ret = {\n        searchText: searchText,\n        rows: rows\n      };\n      cb(null, ret);\n      //res.render('searchResult', ret)\n    }\n  });"
-                  }
-                }
-              }
-            }
-          ],
-          "fingerprints": {
-            "matchBasedId/v1": "6f69cf8f757b83d382d9b32b4fbce22185ed275ffdd97e27b0309e8bd2de072483b903263ce53fc3ef36b51c30b2b6ccf4fb5d3790b7ea67b262f682c24a5d17_1"
-          },
-          "properties": {}
-        },
-        {
-          "ruleId": "glog-7c8f4a12-79be-4ea6-b98b-d606c6a52e8e",
-          "kind": "fail",
-          "level": "warning",
-          "message": {
-            "text": "Cross-Site Scripting (XSS) Vulnerability in Pug Template"
-          },
-          "locations": [
-            {
-              "physicalLocation": {
-                "artifactLocation": {
-                  "uri": "views/searchResult.pug",
-                  "uriBaseId": "%SRCROOT%"
-                },
-                "region": {
-                  "startLine": 4,
-                  "startColumn": 3,
-                  "endLine": 4,
-                  "endColumn": 43,
-                  "snippet": {
-                    "text": "  h1!= 'Search Results for: ' + searchText"
-                  }
-                }
-              }
-            }
-          ],
-          "fingerprints": {
-            "matchBasedId/v1": "a39a3f21200f7717a5f06de0782da5c75f8e8a01b646f22d2151c8652882cf6c48d9117d1389f6b9b5398302c009300bda36df50bd6ef733f8de182ded82365c_0"
-          },
-          "properties": {}
+          "properties": {
+            "glog-source-rule-id": "resources.rules.glog-javascript.glog-user-data-in-response",
+            "glog-source-cwe": "CWE-200"
+          }
         }
       ],
       "newlineSequences": [
